@@ -1,0 +1,164 @@
+DEFINE_DCTL_ALPHA_MODE_STRAIGHT
+
+#define SQRT3 1.7320508f
+
+// clang-format off
+DEFINE_UI_PARAMS(uiPinch, Pinch, DCTLUI_SLIDER_FLOAT, 1.f, 0.f, 2.f, 0.001f)
+DEFINE_UI_PARAMS(uiHue, Hue Local, DCTLUI_SLIDER_FLOAT, 0.f, -180.f, 180.f, 0.1f)
+DEFINE_UI_PARAMS(uiSat, Saturation Local, DCTLUI_SLIDER_FLOAT, 1.f, 0.f, 2.f, 0.001f)
+DEFINE_UI_PARAMS(uiContrast, Contrast Local, DCTLUI_SLIDER_FLOAT, 0.f, -.5f, 0.5f, 0.001f)
+
+DEFINE_UI_PARAMS(uiRange, Range, DCTLUI_SLIDER_FLOAT, 0.05f, 0.f, 1.f, 0.001f)
+DEFINE_UI_PARAMS(uiSoft, Soft, DCTLUI_SLIDER_FLOAT, 0.1f, 0.f, 1.f, 0.001f)
+
+DEFINE_UI_PARAMS(uiGlobal, Global, DCTLUI_CHECK_BOX, 0)
+DEFINE_UI_PARAMS(uiClamp, Clamp, DCTLUI_CHECK_BOX, 0)
+DEFINE_UI_PARAMS(uiUseSamples, Use Samples, DCTLUI_CHECK_BOX, 0)
+
+DEFINE_UI_PARAMS(uiSatType, Saturation Type, DCTLUI_COMBO_BOX, 1, {uiSatSubtractive, uiSatStandard, uiSatMiddle, uiSatAdditive, uiSatRbase, uiSatGbase, uiSatBbase}, {Subtractive, Standard, Middle, Additive, R-base, G-base, B-base})
+
+DEFINE_UI_PARAMS(uiTarget, Target, DCTLUI_COLOR_PICKER, 0.5f, 0.5f, 0.5f)
+DEFINE_UI_PARAMS(uiSampleA, Sample, DCTLUI_COLOR_PICKER, 0.f, 0.f, 0.f)
+DEFINE_UI_PARAMS(uiSampleB, Sample, DCTLUI_COLOR_PICKER, 0.f, 0.f, 0.f)
+DEFINE_UI_PARAMS(uiSampleC, Sample, DCTLUI_COLOR_PICKER, 0.f, 0.f, 0.f)
+DEFINE_UI_PARAMS(uiSampleD, Sample, DCTLUI_COLOR_PICKER, 0.f, 0.f, 0.f)
+
+DEFINE_UI_TOOLTIP(Pinch, "Scales colors from Target - brightness and chroma together.")
+DEFINE_UI_TOOLTIP(Hue Local, "Rotates colors around Target, not the neutral axis - neutrals shift too unless Target is neutral.")
+DEFINE_UI_TOOLTIP(Saturation Local, "Treats Target as the zero-saturation point.")
+DEFINE_UI_TOOLTIP(Contrast Local, "Adjusts brightness only - hue and chroma untouched. Target is a pivot.")
+DEFINE_UI_TOOLTIP(Range, "Mask - sphere radius around Target in the RGB cube; 1 spans the full cube diagonal. Can be combined with any DaVinci Resolve mask. 'Shift + H' to highlight inside a viewport")
+DEFINE_UI_TOOLTIP(Soft, "Falloff extends outward from the Range edge; inside Range stays fully affected.")
+DEFINE_UI_TOOLTIP(Global, "Disables Range and Soft effect.")
+DEFINE_UI_TOOLTIP(Clamp, "Clamps pixels to be within the interval [0.0, 1.0].")
+DEFINE_UI_TOOLTIP(Use Samples, "Averages all 5 color pickers.")
+DEFINE_UI_TOOLTIP(Saturation Type, "Subtractive: Adjusts from highest RGB | Standard: Standard saturation (Adjusts from Rec.709 luma) | Middle: Adjusts from mid channel | Additive: Adjusts from lowest channel | R/G/B-base: Adjusts from specified channel")
+DEFINE_UI_TOOLTIP(Target, "Target color around which adjustments are made. | DCTL by Nikita Petrovich, vimeo.com/petrovichnik, v0.1.0")
+DEFINE_UI_TOOLTIP(Sample, "Only used when Use Samples is on.")
+
+// clang-format on
+
+__DEVICE__ float calcLum(const float3 pixel) {
+  return 0.2126f * pixel.x + 0.7152f * pixel.y + 0.0722f * pixel.z;
+}
+
+__DEVICE__ float3 hueRotateRodrigues(const float3 rgb, const float degrees) {
+  const float rad{degrees * 0.01745329251994f};
+  const float s{_sinf(rad)};
+  const float c{_cosf(rad)};
+
+  const float t{s * 0.57735027f};
+  const float k{(1.0f - c) * 0.333333333333f};
+  const float m{(rgb.x + rgb.y + rgb.z) * k};
+
+  return make_float3(rgb.x * c + (rgb.z - rgb.y) * t + m,
+                     rgb.y * c + (rgb.x - rgb.z) * t + m,
+                     rgb.z * c + (rgb.y - rgb.x) * t + m);
+}
+
+__DEVICE__ float length3f(const float3 v) {
+  return _sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+__DEVICE__ float smoothstep(const float edge0, const float edge1,
+                            const float x) {
+  if (_fabs(edge1 - edge0) < 1e-6f) {
+    return (x < edge0) ? 0.0f : 1.0f;
+  }
+
+  const float t{_saturatef((x - edge0) / (edge1 - edge0))};
+  return t * t * (3.0f - 2.0f * t);
+}
+
+__DEVICE__ float3 saturationRGB(const float3 color, const float sat,
+                                const int type) {
+  float base{};
+
+  switch (type) {
+  case uiSatSubtractive:
+    base = _fmaxf(color.x, _fmaxf(color.y, color.z));
+    break;
+  case uiSatStandard:
+    base = calcLum(color);
+    break;
+  case uiSatMiddle:
+    base = color.x + color.y + color.z -
+           _fminf(color.x, _fminf(color.y, color.z)) -
+           _fmaxf(color.x, _fmaxf(color.y, color.z));
+    break;
+  case uiSatAdditive:
+    base = _fminf(color.x, _fminf(color.y, color.z));
+    break;
+  case uiSatRbase:
+    base = color.x;
+    break;
+  case uiSatGbase:
+    base = color.y;
+    break;
+  case uiSatBbase:
+    base = color.z;
+    break;
+  default:
+    break;
+  }
+
+  return base + sat * (color - base);
+}
+
+// clang-format off
+__DEVICE__ float4 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B, float p_A) {
+  // clang-format on
+  const float3 srcColor{p_R, p_G, p_B};
+
+  float3 target{};
+  if (uiUseSamples) {
+    target.x =
+        (uiTarget.r + uiSampleA.r + uiSampleB.r + uiSampleC.r + uiSampleD.r) *
+        0.2f;
+    target.y =
+        (uiTarget.g + uiSampleA.g + uiSampleB.g + uiSampleC.g + uiSampleD.g) *
+        0.2f;
+    target.z =
+        (uiTarget.b + uiSampleA.b + uiSampleB.b + uiSampleC.b + uiSampleD.b) *
+        0.2f;
+  } else {
+    target.x = uiTarget.r;
+    target.y = uiTarget.g;
+    target.z = uiTarget.b;
+  }
+
+  float3 outPixel{srcColor - target};
+
+  const float curDist{length3f(outPixel)};
+  const float mask{
+      uiGlobal ? p_A
+               : (1.f - smoothstep(uiRange * SQRT3, (uiRange + uiSoft) * SQRT3,
+                                   curDist)) *
+                     p_A};
+
+  if (mask == 0.f)
+    return make_float4(p_R, p_G, p_B, mask);
+
+  if (uiContrast) {
+    const float dy{(outPixel.x + outPixel.y + outPixel.z) * 0.57735027f};
+    outPixel += dy * uiContrast;
+  }
+
+  if (uiPinch != 1.f)
+    outPixel *= uiPinch;
+
+  if (uiSat != 1.f)
+    outPixel = saturationRGB(outPixel, uiSat, uiSatType);
+
+  if (uiHue)
+    outPixel = hueRotateRodrigues(outPixel, -uiHue);
+
+  outPixel += target;
+
+  if (uiClamp) {
+    return make_float4(_saturatef(outPixel.x), _saturatef(outPixel.y),
+                       _saturatef(outPixel.z), mask);
+  }
+
+  return make_float4(outPixel.x, outPixel.y, outPixel.z, mask);
+}

@@ -3,10 +3,6 @@
 A collection of simple, conceptual DCTLs that turned out interesting enough to share with the world.  
 No overengineering — just practical, creative tools.
 
-> [!NOTE]
->
-> [**aescripts**](https://aescripts.com/authors/m-p/nikita-petrovich/) is the only seller of my DCTLs – no other marketplaces or direct sales.
-
 **System Requirements:** 
 * DaVinci Resolve Studio 19.1 and newer;
 * GPU: NVIDIA or Apple Silicon. Not tested on other systems.
@@ -54,6 +50,13 @@ No noise textures, no scanned film analysis — just lazy randomness.
 
 ---
 
+### Pinch Color
+A local color corrector centered on any color you pick. Rotate hue, shape saturation and brightness contrast around the target, or pinch scattered shades into one — with a soft spherical mask keeping everything else untouched. Color-space-unaware.
+
+[Learn more in the video](https://www.youtube.com/watch?v=xt75a0cYWfE)
+
+---
+
 ### Saturation RGB
 
 DaVinci Resolve’s native HSV saturation looks great, until it destroys your shadows.  
@@ -84,11 +87,10 @@ This custom RGB‑based DCTL gives you clean, artifact‑free saturation.
 
 ---
 
-## Support future updates & ideas
+### Contacts
 
-If you find these tools useful, consider grabbing my other DCTLs on 👉 [**aescripts**](https://aescripts.com/authors/m-p/nikita-petrovich/)
+[Instagram](https://www.instagram.com/nikita.petroovich/) | [YouTube](https://www.youtube.com/@nikita.petrovich) | [Vimeo](https://vimeo.com/petrovichnik) 
 
-You can also support me with cryptocurrency:
-- BTC: bc1q44j8e4nws4mjfzgnmajgewcek6ss5q28glfsn2
-- ETH/USDT/USDC (ERC20): 0x740D1d2fc9DD4E34A3deef142AB53331DC73EAe2
-- USDT/USDC (TRC20): TKRYcJsG1Y1yg2zFAarxnW8u81RzMTTcAj
+> [!NOTE]
+>
+> [**aescripts**](https://aescripts.com/authors/m-p/nikita-petrovich/) is the only seller of my DCTLs – no other marketplaces or direct sales.
